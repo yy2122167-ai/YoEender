@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private var reader: ImageReader? = null
     private var selectedId: String? = null
     private var lenses: List<LensInfo> = emptyList()
+    private var selectedPreset = LensEngine.presets[1]
     private var classic = true
     private var captureInProgress = false
     private val executor = Executors.newSingleThreadExecutor()
@@ -66,7 +67,9 @@ class MainActivity : Activity() {
 
     private fun setup() {
         lenses = LensInfoReader.read(cameraManager).filter { it.facing == CameraCharacteristics.LENS_FACING_BACK }
-        selectedId = lenses.firstOrNull { !it.physical }?.id ?: lenses.firstOrNull()?.id
+        selectedId = LensEngine.selectCamera(lenses, selectedPreset.mm)?.id
+            ?: lenses.firstOrNull { !it.physical }?.id
+            ?: lenses.firstOrNull()?.id
         buildUi()
         preview.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) = openSelectedCamera()
@@ -110,6 +113,27 @@ class MainActivity : Activity() {
         rightStack.addView(info); rightStack.addView(flip); rightStack.addView(crop)
         add(overlay, rightStack, 0, 0, 54, 166, Gravity.RIGHT or Gravity.TOP)
 
+        val lensRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(4, 3, 4, 3)
+            setBackgroundColor(0x99000000.toInt())
+        }
+
+        LensEngine.presets.forEach { preset ->
+            lensRow.addView(smallButton(preset.title) {
+                selectPreset(preset)
+            })
+        }
+
+        val lensParams = FrameLayout.LayoutParams(
+            340.dp(), 40.dp(),
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply {
+            bottomMargin = 50.dp()
+        }
+        overlay.addView(lensRow, lensParams)
+
         val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(6, 4, 6, 4); setBackgroundColor(0x77000000) }
         Filter.values().forEach { f -> filterRow.addView(smallButton(f.title) { selectedFilter = f; refreshUi() }) }
         add(overlay, filterRow, 0, 0, 320, 48, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
@@ -123,8 +147,8 @@ class MainActivity : Activity() {
     private fun refreshUi() {
         if (!::lensText.isInitialized) return
         val current = lenses.firstOrNull { it.id == selectedId }
-        lensText.text = "${current?.label ?: "Camera"}   ·   X-PAN"
-        statusText.text = "${selectedFilter.title}  •  ${if (xpanCrop) "2.39:1" else "FULL FRAME"}  •  JPEG HQ"
+        lensText.text = "${selectedPreset.title}   ·   ${current?.label ?: "Camera"}"
+        statusText.text = "${selectedFilter.title}  •  ${if (selectedPreset.mm > 26) "DIGITAL CROP" else "CAMERA"}  •  ${if (xpanCrop) "2.39:1" else "FULL FRAME"}"
         brandLabel.text = if (classic) "H A S S E L B L A D" else "XPAN  /  MODE"
         shutterView.background = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -148,11 +172,25 @@ class MainActivity : Activity() {
     }
     private fun Int.dp() = (this * resources.displayMetrics.density).toInt()
 
+    private fun selectPreset(preset: LensPreset) {
+        selectedPreset = preset
+        val lens = LensEngine.selectCamera(lenses, preset.mm)
+
+        if (lens != null) {
+            selectedId = lens.id
+            refreshUi()
+            openSelectedCamera()
+        } else {
+            Toast.makeText(this, "ไม่พบกล้องที่รองรับ", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun cycleLens() {
-        if (lenses.isEmpty()) return
-        val idx = lenses.indexOfFirst { it.id == selectedId }
-        selectedId = lenses[(idx + 1).mod(lenses.size)].id
-        refreshUi(); openSelectedCamera()
+        val index = LensEngine.presets.indexOfFirst {
+            it.mm == selectedPreset.mm
+        }
+        val next = (index + 1).mod(LensEngine.presets.size)
+        selectPreset(LensEngine.presets[next])
     }
 
     private fun openSelectedCamera() {
@@ -171,6 +209,7 @@ class MainActivity : Activity() {
     }
 
     private fun createPreviewSession() {
+        val device = camera ?: return
         val texture = preview.surfaceTexture ?: return
         val lens = lenses.firstOrNull { it.id == selectedId }
         val cameraForSizes = lens?.logicalId ?: device.id
@@ -189,6 +228,13 @@ class MainActivity : Activity() {
                         addTarget(surface); set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
                         set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                         set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                        lens?.let {
+                            LensEngine.getCropRegion(
+                                cameraManager, it, selectedPreset.mm
+                            )?.let { crop ->
+                                set(CaptureRequest.SCALER_CROP_REGION, crop)
+                            }
+                        }
                     }.build()
                     try { s.setRepeatingRequest(request, null, null) } catch (_: Exception) { }
                 }
@@ -253,6 +299,13 @@ class MainActivity : Activity() {
                 set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                 set(CaptureRequest.JPEG_QUALITY, 100.toByte())
                 set(CaptureRequest.JPEG_ORIENTATION, 0)
+                lenses.firstOrNull { it.id == selectedId }?.let { lens ->
+                    LensEngine.getCropRegion(
+                        cameraManager, lens, selectedPreset.mm
+                    )?.let { crop ->
+                        set(CaptureRequest.SCALER_CROP_REGION, crop)
+                    }
+                }
             }.build()
             s.capture(request, object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) {
