@@ -58,16 +58,20 @@ object LensInfoReader {
             CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL -> "EXTERNAL"
             else -> "UNKNOWN"
         }
-        val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.mapNotNull {
-            when (it) {
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW -> "RAW"
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR -> "MANUAL_SENSOR"
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING -> "MANUAL_POST_PROCESSING"
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA -> "LOGICAL_MULTI_CAMERA"
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BURST_CAPTURE -> "BURST"
-                else -> null
-            }
-        }.orEmpty()
+        val caps: List<String> =
+            c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                ?.toList()
+                ?.mapNotNull { capability: Int ->
+                    when (capability) {
+                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW -> "RAW"
+                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR -> "MANUAL_SENSOR"
+                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING -> "MANUAL_POST_PROCESSING"
+                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA -> "LOGICAL_MULTI_CAMERA"
+                        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BURST_CAPTURE -> "BURST"
+                        else -> null
+                    }
+                } ?: emptyList()
+
         val lens = when {
             facing != CameraCharacteristics.LENS_FACING_BACK -> "Camera $id"
             focal.isEmpty() -> "Camera sau $id"

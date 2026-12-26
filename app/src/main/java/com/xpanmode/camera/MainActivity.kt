@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
 import android.media.ImageReader
 import android.net.Uri
 import android.os.Bundle
@@ -22,6 +24,8 @@ import android.graphics.Paint
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import java.io.OutputStream
 import java.util.concurrent.Executors
 
@@ -42,6 +46,7 @@ class MainActivity : Activity() {
     private var classic = true
     private var captureInProgress = false
     private val executor = Executors.newSingleThreadExecutor()
+    private val handler = Handler(Looper.getMainLooper())
     private var selectedFilter = Filter.NATURAL
     private var xpanCrop = true
 
@@ -291,7 +296,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread { Toast.makeText(this, "Lỗi lưu ảnh: ${e.message}", Toast.LENGTH_LONG).show() }
             } finally { image.close(); captureInProgress = false }
-        }, executor)
+        }, handler)
         try {
             val request = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(r.surface)
@@ -312,7 +317,7 @@ class MainActivity : Activity() {
                     captureInProgress = false
                     runOnUiThread { Toast.makeText(this@MainActivity, "Chụp ảnh thất bại", Toast.LENGTH_SHORT).show() }
                 }
-            }, executor)
+            }, handler)
         } catch (e: Exception) { captureInProgress = false; Toast.makeText(this, "Không chụp được: ${e.message}", Toast.LENGTH_LONG).show() }
     }
 
